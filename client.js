@@ -70,6 +70,8 @@ window.__ModuleLoader__.load({
         tagYoung: 'in grace',
         tagEligible: 'cleanable',
         tagProtected: 'protected',
+        tagArchived: 'archived',
+        showArchived: 'Show archived',
         pinnedReason: 'pinned: {path}',
         patternReason: 'rule: {pattern}',
         profileDepReason: 'profile dependency: {name}',
@@ -92,13 +94,14 @@ window.__ModuleLoader__.load({
         pinnedNotice: 'Pinned. Future cleanups will skip this path.',
         unpinnedNotice: 'Pin removed.',
         catProjectsHint: 'Each row is one whole top-level folder in the workspace, including its node_modules and .git. Descriptions come from its README, package.json, or its contents. Moving a project puts the entire folder into the catalog recycle bin; it is never auto-purged.',
-        catSessionsHint: 'Only user-facing conversations are listed; system mnemon task sessions are hidden. Each conversation includes its child subagent logs and projection cache. Live or current conversations are protected. After moving conversations, refresh the page or restart DSH for the sidebar list to update. Shared attachments are not deleted.',
+        catSessionsHint: 'Shows the same user conversations as the DSH sidebar for the selected workspace (system mnemon sessions and projection-only leftovers are hidden). Archived state follows the DSH sidebar live: archived rows are hidden by default and marked when you turn on Show archived. Each row includes its child subagent logs and projection cache. Live/current conversations are protected. Deleting or restoring a conversation also refreshes the DSH session list; shared attachments are not deleted.',
         catCachesHint: 'Global caches are not tied to one workspace. Each row explains what it is used for. Rows marked protected (shared attachments) cannot be selected. Cleanup moves the cache into the catalog recycle bin; empty the bin to reclaim disk space.',
         catTrashHint: 'This bin combines the workspace scratch/cache bin and the project/conversation/global-cache bin. Scratch batches expire automatically after their retention period; project/session/cache batches are kept until you permanently delete them.',
         catalogRefresh: 'Refresh list',
         catalogLoading: 'Building list…',
         catalogEmpty: 'Nothing to list in this category yet.',
         catalogEmptyFilter: 'Nothing matches this filter.',
+        archivedHiddenHint: 'All conversations here are archived. Turn on Show archived to view them.',
         catalogTotalSub: '{n} rows',
         catalogCleanableSub: '{n} selectable',
         catalogProtectedSub: '{n} protected',
@@ -185,6 +188,8 @@ window.__ModuleLoader__.load({
         tagYoung: '宽限期',
         tagEligible: '可清理',
         tagProtected: '受保护',
+        tagArchived: '已归档',
+        showArchived: '显示已归档',
         pinnedReason: '已固定：{path}',
         patternReason: '保护规则：{pattern}',
         profileDepReason: '配置依赖：{name}',
@@ -207,13 +212,14 @@ window.__ModuleLoader__.load({
         pinnedNotice: '已保护该路径，后续清理会跳过它。',
         unpinnedNotice: '已取消保护。',
         catProjectsHint: '每行是工作区里的一个顶层项目目录，大小包含 node_modules 和 .git。说明来自 README、package.json 或目录内容，方便回忆它是什么。清理会把整个目录移入项目/会话/缓存回收站，永不自动彻底删除。',
-        catSessionsHint: '只列用户会话，隐藏 mnemon 自动任务会话。每个会话包含它的子代理日志与投影缓存。正在使用或当前会话受保护。移走后需要刷新页面或重启 DSH，左侧列表才会更新；共享附件不会被删除。',
+        catSessionsHint: '只列当前所选工作区的用户会话，与 DSH 侧栏对齐；隐藏 mnemon 自动任务会话和只剩投影缓存的残留。归档状态实时跟随侧栏：默认隐藏已归档，勾选「显示已归档」后列出并标出。每个会话包含它的子代理日志与投影缓存。正在使用或当前会话受保护。删除或还原会话会自动刷新 DSH 左侧会话列表；共享附件不会被删除。',
         catCachesHint: '全局缓存不属于单个工作区，每行都写明它是什么、做什么用。标为受保护的共享附件不可选。清理只是移入独立回收站，要释放磁盘需要到回收站手动清空；会话投影缓存可重建，但会让标题和预览暂时重新生成。',
         catTrashHint: '这里合并两类回收站：临时与缓存回收站到期自动清空；项目/会话/全局缓存回收站长期保留，不会自动删除。',
         catalogRefresh: '重新盘点',
         catalogLoading: '正在盘点…',
         catalogEmpty: '当前分类没有可列出的项目。',
         catalogEmptyFilter: '当前筛选条件下没有项目。',
+        archivedHiddenHint: '这里的会话都已归档；勾选「显示已归档」后查看或清理。',
         catalogTotalSub: '共 {n} 行',
         catalogCleanableSub: '{n} 项可选',
         catalogProtectedSub: '{n} 项受保护',
@@ -655,7 +661,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function CatalogPanel({ t, category, workspace, sessionId }) {
+    function CatalogPanel({ t, category, workspace, sessionId, services }) {
       const [inventory, setInventory] = useState(null)
       const [loading, setLoading] = useState(true)
       const [busy, setBusy] = useState(false)
@@ -663,6 +669,8 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = useState('')
       const [filter, setFilter] = useState('all')
       const [selected, setSelected] = useState(() => new Set())
+      const [archivedIds, setArchivedIds] = useState(null)
+      const [showArchived, setShowArchived] = useState(false)
       const requestRef = useRef(0)
 
       const load = useCallback(async () => {
@@ -672,7 +680,11 @@ window.__ModuleLoader__.load({
         try {
           const data = await api('/catalog/inventory', {
             method: 'POST',
-            body: { category, workspace: category === 'projects' ? workspace : undefined, session_id: sessionId },
+            body: {
+              category,
+              workspace: category === 'projects' || category === 'sessions' ? workspace : undefined,
+              session_id: sessionId,
+            },
           })
           if (seq !== requestRef.current) return
           setInventory(data)
@@ -691,17 +703,57 @@ window.__ModuleLoader__.load({
         return () => { requestRef.current += 1 }
       }, [load])
 
+      useEffect(() => {
+        if (category !== 'sessions') {
+          setArchivedIds(null)
+          return undefined
+        }
+        const sync = () => {
+          const next = services?.getArchivedSessionIds?.()
+          setArchivedIds(next instanceof Set ? next : null)
+        }
+        sync()
+        const dispose = services?.subscribeWorkspaces?.(sync)
+        return () => {
+          if (typeof dispose === 'function') dispose()
+        }
+      }, [category, services])
+
+      useEffect(() => {
+        if (category === 'sessions') void services?.refreshSessions?.()
+      }, [category, workspace, services])
+
       const items = Array.isArray(inventory?.items) ? inventory.items : []
       const summary = inventory?.summary
       const busyOrLoading = busy || loading
       const selectedItems = useMemo(() => items.filter((item) => selected.has(item.id)), [items, selected])
+      const itemIsArchived = (item) => category === 'sessions' && (archivedIds !== null ? archivedIds.has(item.sessionId) : item.archived === true)
       const visibleItems = useMemo(() => {
-        if (filter === 'cleanable') return items.filter((item) => item.protectedReasons.length === 0 && item.entriesCount > 0)
-        if (filter === 'protected') return items.filter((item) => item.protectedReasons.length > 0)
-        return items
-      }, [items, filter])
+        let base = items
+        if (category === 'sessions' && !showArchived) {
+          base = base.filter((item) => !(archivedIds !== null ? archivedIds.has(item.sessionId) : item.archived === true))
+        }
+        if (filter === 'cleanable') return base.filter((item) => item.protectedReasons.length === 0 && item.entriesCount > 0)
+        if (filter === 'protected') return base.filter((item) => item.protectedReasons.length > 0)
+        return base
+      }, [items, filter, category, showArchived, archivedIds])
       const selectedBytes = selectedItems.reduce((sum, item) => sum + item.bytes, 0)
       const selectable = (item) => item.protectedReasons.length === 0 && item.entriesCount > 0
+      const toggleShowArchived = () => {
+        const next = !showArchived
+        setShowArchived(next)
+        if (!next) {
+          setSelected((previous) => {
+            const kept = new Set()
+            for (const item of items) {
+              if (!previous.has(item.id)) continue
+              const archived = archivedIds !== null ? archivedIds.has(item.sessionId) : item.archived === true
+              if (!archived) kept.add(item.id)
+            }
+            return kept
+          })
+        }
+      }
       const toggleItem = (item) => {
         if (!selectable(item) || busyOrLoading) return
         setSelected((previous) => {
@@ -726,7 +778,7 @@ window.__ModuleLoader__.load({
             method: 'POST',
             body: {
               category,
-              workspace: category === 'projects' ? workspace : undefined,
+              workspace: category === 'projects' || category === 'sessions' ? workspace : undefined,
               item_ids: selectedItems.map((item) => item.id),
               session_id: sessionId,
               confirm: true,
@@ -737,6 +789,13 @@ window.__ModuleLoader__.load({
             if (Array.isArray(result.errors) && result.errors.length > 0) text += ' ' + interpolate(t('catalogMovedSome'), { m: result.errors.length })
             setNotice(text)
             await load()
+            if (category === 'sessions' || category === 'caches') {
+              try {
+                await services?.refreshSessions?.()
+              } catch {
+                // The plugin list is already refreshed; DSH sidebar refresh is best-effort.
+              }
+            }
           } else {
             const detail = (result.errors || []).slice(0, 4).map((entry) => `${entry.title || entry.id}: ${entry.reason}`).join('; ')
             setError(interpolate(t('catalogCleanFailed'), { detail }))
@@ -763,6 +822,7 @@ window.__ModuleLoader__.load({
         if (category === 'sessions' && Number.isFinite(item.meta?.subagentCount)) {
           meta.push(h('span', { className: 'ak-chip', key: 'subagents' }, interpolate(t('sessionSubagents'), { n: item.meta.subagentCount })))
         }
+        if (itemIsArchived(item)) meta.push(h('span', { className: 'ak-chip', key: 'archived' }, t('tagArchived')))
         if (protectedItem) meta.push(h('span', { className: 'ak-chip ak-chip-warn', key: 'protected' }, t('tagProtected')))
         for (const reason of item.protectedReasons) {
           meta.push(h('span', { className: 'ak-chip ak-chip-warn', key: 'reason:' + reason }, catalogReasonLabel(reason, t)))
@@ -799,6 +859,13 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ak-toolbar' },
           h('div', { className: 'ak-filters' },
             filterButton('all', 'filterAll'), filterButton('cleanable', 'filterCleanable'), filterButton('protected', 'filterProtected'),
+            category === 'sessions' && h('label', { className: 'ak-checklabel', style: { marginLeft: '6px' } },
+              h('input', {
+                type: 'checkbox', className: 'ak-check', checked: showArchived,
+                disabled: busyOrLoading, onChange: toggleShowArchived,
+              }),
+              t('showArchived'),
+            ),
           ),
           h('div', { className: 'ak-actions' },
             h('button', { type: 'button', className: 'ak-btn ak-btn-small', disabled: busyOrLoading, onClick: () => { void load() } }, loading ? t('catalogLoading') : t('catalogRefresh')),
@@ -818,12 +885,16 @@ window.__ModuleLoader__.load({
         loading && !inventory
           ? h('div', { className: 'ak-empty' }, t('catalogLoading'))
           : visibleItems.length === 0
-            ? h('div', { className: 'ak-empty' }, items.length === 0 ? t('catalogEmpty') : t('catalogEmptyFilter'))
+            ? h('div', { className: 'ak-empty' }, items.length === 0
+                ? t('catalogEmpty')
+                : category === 'sessions' && !showArchived && items.every((item) => itemIsArchived(item))
+                  ? t('archivedHiddenHint')
+                  : t('catalogEmptyFilter'))
             : h('div', { className: 'ak-list' }, visibleItems.map(renderRow)),
       )
     }
 
-    function TrashPanel({ t, workspace, sessionId }) {
+    function TrashPanel({ t, workspace, sessionId, services }) {
       const [batches, setBatches] = useState([])
       const [loading, setLoading] = useState(true)
       const [busy, setBusy] = useState('')
@@ -898,6 +969,13 @@ window.__ModuleLoader__.load({
           nextError = interpolate(t('actionFailed'), { error: failure?.message || String(failure) })
         }
         await load()
+        if (batch.store === 'catalog') {
+          try {
+            await services?.refreshSessions?.()
+          } catch {
+            // Restoring files already succeeded; the sidebar refresh is best-effort.
+          }
+        }
         if (nextNotice) setNotice(nextNotice)
         if (nextError) setError(nextError)
         setBusy('')
@@ -919,6 +997,13 @@ window.__ModuleLoader__.load({
           nextError = interpolate(t('actionFailed'), { error: failure?.message || String(failure) })
         }
         await load()
+        if (batch.store === 'catalog') {
+          try {
+            await services?.refreshSessions?.()
+          } catch {
+            // The batch is already purged; the sidebar refresh is best-effort.
+          }
+        }
         if (nextNotice) setNotice(nextNotice)
         if (nextError) setError(nextError)
         setBusy('')
@@ -954,6 +1039,11 @@ window.__ModuleLoader__.load({
           nextError = interpolate(t('actionFailed'), { error: failure?.message || String(failure) })
         }
         await load()
+        try {
+          await services?.refreshSessions?.()
+        } catch {
+          // The purge result is already known; the sidebar refresh is best-effort.
+        }
         if (nextNotice) setNotice(nextNotice)
         if (nextError) setError(nextError)
         setBusy('')
@@ -1020,7 +1110,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function App({ t, sessionId, compact }) {
+    function App({ t, sessionId, compact, services }) {
       const [category, setCategory] = useState('scratch')
       const [workspaces, setWorkspaces] = useState([])
       const [workspace, setWorkspace] = useState('')
@@ -1067,13 +1157,13 @@ window.__ModuleLoader__.load({
       } else if (category === 'projects') {
         body = !workspace
           ? h('div', { className: 'ak-empty' }, t('empty'))
-          : h(CatalogPanel, { key: 'projects:' + workspace, t, category: 'projects', workspace, sessionId })
+          : h(CatalogPanel, { key: 'projects:' + workspace, t, category: 'projects', workspace, sessionId, services })
       } else if (category === 'sessions') {
-        body = h(CatalogPanel, { key: 'sessions:' + workspace, t, category: 'sessions', workspace, sessionId })
+        body = h(CatalogPanel, { key: 'sessions:' + workspace, t, category: 'sessions', workspace, sessionId, services })
       } else if (category === 'caches') {
-        body = h(CatalogPanel, { key: 'caches:' + workspace, t, category: 'caches', workspace, sessionId })
+        body = h(CatalogPanel, { key: 'caches:' + workspace, t, category: 'caches', workspace, sessionId, services })
       } else {
-        body = h(TrashPanel, { key: 'trash:' + workspace, t, workspace, sessionId })
+        body = h(TrashPanel, { key: 'trash:' + workspace, t, workspace, sessionId, services })
       }
 
       return h('div', { className: 'ak-root' },
@@ -1175,7 +1265,33 @@ window.__ModuleLoader__.load({
         const t = ctx.locale.bind(NS)
         ctx.effect(() => ctx.locale.register(NS, DICTIONARIES), 'dsh-artifact-keeper: dictionaries')
 
-        const SettingsPage = () => h(App, { t, sessionId: null })
+        const services = {
+          refreshSessions: async () => {
+            const svc = ctx.get('sessions')
+            if (typeof svc?.refresh === 'function') await svc.refresh()
+          },
+          getArchivedSessionIds: () => {
+            try {
+              const list = ctx.get('workspaces')?.list
+              const snapshot = list?.getSnapshot?.()
+              if (!snapshot || !Array.isArray(snapshot.archivedSessionIds)) return undefined
+              return new Set(snapshot.archivedSessionIds)
+            } catch {
+              return undefined
+            }
+          },
+          subscribeWorkspaces: (listener) => {
+            try {
+              const list = ctx.get('workspaces')?.list
+              if (typeof list?.subscribe === 'function') return list.subscribe(listener)
+            } catch {
+              // Fall back to the host-provided archived flag when the client store is unavailable.
+            }
+            return () => {}
+          },
+        }
+
+        const SettingsPage = () => h(App, { t, sessionId: null, services })
         const QuickEntry = (props) => {
           const [open, setOpen] = useState(false)
           const close = useCallback(() => setOpen(false), [])
@@ -1188,7 +1304,7 @@ window.__ModuleLoader__.load({
               title: t('quickTitle'),
               'aria-label': t('quickTitle'),
             }, h(BroomIcon), h('span', null, t('quickShort'))),
-            open && h(Modal, { t, onClose: close }, h(App, { t, sessionId: props.sessionId, compact: true })),
+            open && h(Modal, { t, onClose: close }, h(App, { t, sessionId: props.sessionId, compact: true, services })),
           )
         }
 

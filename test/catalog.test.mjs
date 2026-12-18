@@ -95,6 +95,7 @@ async function seedProjects(env) {
 async function seedSessions(env) {
   const logs = path.join(env.dshHome, 'sessions', 'ws1')
   const caches = path.join(env.dshHome, 'storages', 'session_projcache', 'sessions')
+  const make = (id, rows, identity = {}) => projection(id, rows, { cwd: env.workspace, ...identity })
   const mainId = 'session-main-a'
   await put(logs, `${mainId}/session.v4.jsonl.zstd`, 'M'.repeat(100))
   await put(logs, 'child-1/session.v4.jsonl.zstd', '1'.repeat(50))
@@ -102,6 +103,7 @@ async function seedSessions(env) {
   await put(logs, 'child-3/session.v4.jsonl.zstd', '3'.repeat(20))
   await put(logs, 'orphan-1/session.v4.jsonl.zstd', 'O'.repeat(40))
   await put(logs, 'session-main-b/session.v4.jsonl.zstd', 'L'.repeat(60))
+  await put(logs, 'session-other-ws/session.v4.jsonl.zstd', 'W'.repeat(10))
   await put(logs, 'mnemon-task-v1-abc/session.v4.jsonl.zstd', 'A'.repeat(12))
   await put(logs, 'mnemon-child-x/session.v4.jsonl.zstd', 'AC'.repeat(10))
   await put(logs, 'untracked-log/session.v4.jsonl.zstd', 'U'.repeat(11))
@@ -120,39 +122,47 @@ async function seedSessions(env) {
       head: { values: [{ childId: 'child-1' }, { childId: 'child-2' }] },
     },
   }
-  await put(caches, `${mainId}.json`, JSON.stringify(projection(mainId, mainRows, { createdAt: 1000 })))
-  await put(caches, 'child-1.json', JSON.stringify(projection('child-1', {
+  await put(caches, `${mainId}.json`, JSON.stringify(make(mainId, mainRows, { createdAt: 1000 })))
+  await put(caches, 'child-1.json', JSON.stringify(make('child-1', {
     title: 'Child research',
     titleInput: { first: { seq: 1, text: 'Research boss patterns' } },
     subagent: { identity: { mode: 'continuable', label: 'boss-researcher', seq: 0 } },
     subagentCatalog: { inheritedEventCount: 0, head: { values: [{ childId: 'child-3' }] } },
   })))
-  await put(caches, 'child-2.json', JSON.stringify(projection('child-2', {
+  await put(caches, 'child-2.json', JSON.stringify(make('child-2', {
     title: 'Child art',
     subagent: { identity: { mode: 'one-shot', label: 'sprite-artist', seq: 0 } },
   })))
-  await put(caches, 'child-3.json', JSON.stringify(projection('child-3', {
+  await put(caches, 'child-3.json', JSON.stringify(make('child-3', {
     title: 'Grandchild',
     subagent: { identity: { mode: 'continuable', label: 'grandchild', seq: 0 } },
   })))
-  await put(caches, 'orphan-1.json', JSON.stringify(projection('orphan-1', {
+  await put(caches, 'orphan-1.json', JSON.stringify(make('orphan-1', {
     title: 'Orphan work',
     subagent: { identity: { mode: 'continuable', label: 'orphan', seq: 0 } },
   })))
-  await put(caches, 'session-main-b.json', JSON.stringify(projection('session-main-b', {
+  await put(caches, 'session-main-b.json', JSON.stringify(make('session-main-b', {
     title: 'Live Chat',
     titleInput: { first: { seq: 1, text: 'Keep me open' } },
     metadata: { blank: false, lastPromptAt: 3000 },
   }, { createdAt: 1500 })))
-  await put(caches, 'mnemon-task-v1-abc.json', JSON.stringify(projection('mnemon-task-v1-abc', { title: 'Mnemon · Skills' })))
-  await put(caches, 'mnemon-child-x.json', JSON.stringify(projection('mnemon-child-x', {
+  await put(caches, 'mnemon-task-v1-abc.json', JSON.stringify(make('mnemon-task-v1-abc', { title: 'Mnemon · Skills' })))
+  await put(caches, 'mnemon-child-x.json', JSON.stringify(make('mnemon-child-x', {
     title: 'Mnemon child',
     subagent: { identity: { mode: 'continuable', label: 'mnemon-child', seq: 0 } },
   })))
-  await put(caches, 'untracked-log.json', JSON.stringify(projection('untracked-log', {
+  await put(caches, 'untracked-log.json', JSON.stringify(make('untracked-log', {
     title: 'Untracked old leftover',
     subagent: { identity: { mode: 'continuable', label: 'leftover', seq: 0 } },
   })))
+  await put(caches, 'session-ghost-only.json', JSON.stringify(make('session-ghost-only', {
+    title: 'Projection Without Log',
+    titleInput: { first: { seq: 1, text: 'This cache outlived its conversation log' } },
+  })))
+  await put(caches, 'session-other-ws.json', JSON.stringify(projection('session-other-ws', {
+    title: 'Other Workspace Chat',
+    titleInput: { first: { seq: 1, text: 'In another workspace' } },
+  }, { cwd: path.join(env.root, 'other-workspace') })))
   return { logs, caches, mainId, orphanId: 'orphan-1' }
 }
 
@@ -198,6 +208,7 @@ test('groups main conversations with descendants, protects live sessions, exclud
   const env = await makeEnv('sessions')
   await seedSessions(env)
   env.liveSessionIds = ['session-main-b']
+  env.archivedSessionIds = ['session-main-b']
   const result = await buildCatalogInventory('sessions', env)
   const main = result.items.find((item) => item.sessionId === 'session-main-a')
   const live = result.items.find((item) => item.sessionId === 'session-main-b')
@@ -217,8 +228,15 @@ test('groups main conversations with descendants, protects live sessions, exclud
   }
   assert.equal(main.bytes, expectedMainBytes)
   assert.equal(main.protectedReasons.length, 0)
+  assert.equal(main.archived, false)
   assert.ok(live)
   assert.deepEqual(live.protectedReasons, ['live-session'])
+  assert.equal(live.archived, true)
+  assert.equal(result.items.some((item) => item.sessionId === 'session-ghost-only'), false)
+  assert.equal(result.items.some((item) => item.sessionId === 'session-other-ws'), false)
+  const unfiltered = await buildCatalogInventory('sessions', { ...env, workspace: undefined })
+  assert.equal(unfiltered.items.some((item) => item.sessionId === 'session-other-ws'), true)
+  assert.equal(unfiltered.items.some((item) => item.sessionId === 'session-ghost-only'), false)
   assert.equal(result.items.some((item) => item.sessionId?.startsWith('mnemon-')), false)
   assert.ok(orphan)
   assert.match(orphan.title, /未归属会话日志/)

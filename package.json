@@ -1,6 +1,6 @@
 {
   "name": "dsh-artifact-keeper",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "Artifact Keeper for DeepSeek Harness: review and clean workspace scratch files, old projects, saved conversations and DSH caches with recoverable recycle bins.",
   "icon": "./icon.svg",

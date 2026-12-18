@@ -82,7 +82,7 @@ async function makeHost() {
       if (name === 'agents') return { list: () => liveAgents }
       if (name === 'sessions') return { list: () => liveSessions, get: () => undefined }
       if (name === 'workingDirectory') return { defaultDirectory: workspace, get: () => workspace }
-      if (name === 'workspaceRegistry') return { list: () => [{ path: workspace, title: 'demo-workspace' }] }
+      if (name === 'workspaceRegistry') return { list: () => [{ path: workspace, title: 'demo-workspace' }], archivedSessionIds: ['session-live-1'] }
       return undefined
     },
     tools: { register(definition) { tools.push(definition); return () => {} } },
@@ -145,10 +145,11 @@ test('host routes inventory, protect live sessions, clean/restore/purge projects
     assert.equal(demo.title, 'Demo Project')
     assert.match(demo.description, /small demo project/)
 
-    const sessions = await host.request('POST', '/catalog/inventory', { category: 'sessions', session_id: 'session-live-1' })
+    const sessions = await host.request('POST', '/catalog/inventory', { category: 'sessions', workspace: host.workspace, session_id: 'session-live-1' })
     const live = sessions.body.items.find((item) => item.sessionId === 'session-live-1')
     assert.equal(live.title, 'Live Demo Chat')
     assert.deepEqual(live.protectedReasons, ['live-session'])
+    assert.equal(live.archived, true)
 
     const refusedSession = await host.request('POST', '/catalog/clean', {
       category: 'sessions', item_ids: [live.id], session_id: 'session-live-1', confirm: true,

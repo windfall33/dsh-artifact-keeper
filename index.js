@@ -31,7 +31,7 @@ import {
 
 export const name = 'artifact-keeper'
 export const inject = ['tools', 'commands']
-export const VERSION = '0.2.0'
+export const VERSION = '0.2.1'
 
 export const Config = z.object({
   enabled: z.boolean().default(true),
@@ -222,12 +222,20 @@ function catalogEnvironment(ctx, workspace, sessionId) {
     if (typeof session?.id === 'string' && session.id !== '') live.add(session.id)
   }
   if (typeof sessionId === 'string' && sessionId !== '') live.add(sessionId)
+  let archivedSessionIds = []
+  try {
+    const archived = ctx.get('workspaceRegistry')?.archivedSessionIds
+    if (Array.isArray(archived)) archivedSessionIds = archived.filter((id) => typeof id === 'string' && id !== '')
+  } catch {
+    archivedSessionIds = []
+  }
   return {
     workspace: typeof workspace === 'string' && workspace !== '' ? path.resolve(workspace) : undefined,
     dshHome: home,
     appDataDir: path.join(path.dirname(home), 'appdata', 'userdata'),
     liveSessionIds: [...live],
     currentSessionId: typeof sessionId === 'string' && sessionId !== '' ? sessionId : undefined,
+    archivedSessionIds,
   }
 }
 
@@ -390,8 +398,9 @@ function createOperations(ctx, cfg) {
     return found.path
   }
   const resolveCatalogWorkspace = async (category, input) => {
-    if (CATALOG_CATEGORIES.includes(category) && category !== 'projects') return undefined
     if (category === 'projects') return resolveAllowedWorkspace(input)
+    if (category === 'sessions') return typeof input === 'string' && input !== '' ? resolveAllowedWorkspace(input) : undefined
+    if (CATALOG_CATEGORIES.includes(category)) return undefined
     throw new ApiError(400, `unknown catalog category: ${String(category)}`)
   }
   const catalogInventory = async (category, input, sessionId) => {
