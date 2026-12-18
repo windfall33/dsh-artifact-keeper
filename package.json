@@ -1,0 +1,59 @@
+{
+  "name": "dsh-artifact-keeper",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Artifact Keeper for DeepSeek Harness: review and clean workspace scratch files, old projects, saved conversations and DSH caches with recoverable recycle bins.",
+  "icon": "./icon.svg",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "artifacts",
+    "cleanup",
+    "storage"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/windfall33/dsh-artifact-keeper.git"
+  },
+  "homepage": "https://github.com/windfall33/dsh-artifact-keeper#readme",
+  "bugs": {
+    "url": "https://github.com/windfall33/dsh-artifact-keeper/issues"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.4"
+  },
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "^3.20.1"
+  }
+}

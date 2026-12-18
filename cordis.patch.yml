@@ -1,0 +1,33 @@
+# Artifact Keeper: clean generated scratch/cache files without losing deliverables.
+# autoClean is off by default; only expired recycle-bin batches are swept automatically.
+- insert:
+    - id: dsh-artifact-keeper
+      name: dsh-artifact-keeper
+      config:
+        enabled: true
+        scratchRoots:
+          - .tmp
+          - tmp
+          - scratch
+          - _scratch
+          - .scratch
+        cacheDirNames:
+          - __pycache__
+          - .pytest_cache
+          - .mypy_cache
+          - .ruff_cache
+          - .cache
+          - .turbo
+          - .parcel-cache
+          - .vite
+          - coverage
+          - .nyc_output
+          - playwright-report
+          - test-results
+        protectedPaths: []
+        minAgeHours: 72
+        autoClean: false
+        trashRetentionDays: 7
+        autoPurgeTrash: true
+        maxItemsReturned: 200
+        includeDependencyDirs: false
